@@ -1,0 +1,17 @@
+[Unit]
+Description=Snapmaker U1 Timelapse Controller
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/opt/snapmaker-timelapse/venv/bin/python -m timelapse.main
+WorkingDirectory=/opt/snapmaker-timelapse
+Restart=always
+RestartSec=3
+Environment=PYTHONUNBUFFERED=1
+# 需要 80 端口 + USB 访问相机，故以 root 运行
+User=root
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Snapmaker U1 延时摄影</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #ffffff; --ink: #1a1d22; --muted: #6b7280;
+    --accent: #2563eb; --ok: #16a34a; --err: #dc2626; --line: #e5e7eb;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--ink); }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: 13px; margin-bottom: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+  .card h2 { font-size: 15px; margin: 0 0 12px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  label { font-size: 13px; color: var(--muted); }
+  input[type=text] { flex: 1; min-width: 150px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 14px; }
+  button { padding: 8px 14px; border: 1px solid var(--line); background: #fff; border-radius: 8px; font-size: 14px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 14px; }
+  .kv .k { color: var(--muted); }
+  .toggle { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 14px; }
+  .toggle input { width: 18px; height: 18px; }
+  .corners { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 6px; }
+  .corners button { padding: 10px 4px; font-size: 13px; }
+  .corners button.sel { background: var(--accent); border-color: var(--accent); color: #fff; }
+  video { width: 100%; border-radius: 8px; background: #000; }
+  .err { color: var(--err); font-size: 13px; margin-top: 8px; word-break: break-all; }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 6px; }
+  .bar { height: 6px; background: var(--line); border-radius: 999px; overflow: hidden; margin-top: 8px; }
+  .bar > div { height: 100%; background: var(--accent); transition: width .5s; }
+  .state { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; background: #eef2ff; color: #4338ca; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Snapmaker U1 生长延时摄影</h1>
+  <div class="sub">树莓派控制端 · WiFi 连打印机 · USB 控相机</div>
+
+  <div class="card">
+    <h2>① 打印机</h2>
+    <div class="row">
+      <input type="text" id="printerIp" placeholder="打印机 IP，例如 192.168.1.50">
+      <button class="primary" id="btnPrinter">连接</button>
+    </div>
+    <div class="kv" style="margin-top:10px">
+      <span class="k">状态</span><span id="printerState">未连接</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>② 相机</h2>
+    <div class="row">
+      <button class="primary" id="btnCamera">检测并连接相机</button>
+      <button id="btnTest">试拍一张</button>
+    </div>
+    <div class="kv" style="margin-top:10px">
+      <span class="k">型号</span><span id="cameraModel">—</span>
+    </div>
+    <div class="hint" id="cameraTip"></div>
+  </div>
+
+  <div class="card">
+    <h2>③ 参数</h2>
+    <label>停靠位置（拍照时喷头躲去哪）</label>
+    <div class="corners" id="corners"></div>
+    <div class="row" style="gap:20px; margin-top:12px">
+      <label class="toggle"><input type="checkbox" id="saveToPi"> 照片同时存到树莓派</label>
+      <label class="toggle"><input type="checkbox" id="previewOn"> 生成低画质预览</label>
+    </div>
+    <div class="hint">开启预览会自动开启"存到树莓派"（预览需要画面在 Pi 上）。</div>
+  </div>
+
+  <div class="card">
+    <h2>④ 运行状态</h2>
+    <div class="kv">
+      <span class="k">打印</span><span id="printState">—</span>
+      <span class="k">层数</span><span id="layer">—</span>
+      <span class="k">已拍</span><span id="photos">0</span>
+      <span class="k">任务</span><span id="job">—</span>
+    </div>
+    <div class="bar"><div id="progress" style="width:0%"></div></div>
+    <div class="err" id="err"></div>
+  </div>
+
+  <div class="card" id="previewCard" style="display:none">
+    <h2>⑤ 预览</h2>
+    <video id="video" controls></video>
+    <div class="row" style="margin-top:10px">
+      <button id="btnAssemble">重新生成预览</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let __corners = [];
+let __lastCorner = null;
+let __lastCornerCount = 0;
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+  return j;
+}
+
+async function refresh() {
+  try {
+    const d = await api('/api/status');
+    render(d);
+  } catch (e) { /* 服务未就绪，忽略 */ }
+}
+
+function render(d) {
+  const s = d.status || {};
+  const c = d.config || {};
+  __corners = d.park_corners || __corners;
+
+  $('printerState').textContent = s.printer_connected ? '已连接' : '未连接';
+  $('cameraModel').textContent = s.camera_model || (s.camera_connected ? '已连接' : '—');
+  $('cameraTip').textContent = d.camera_tip || '';
+  $('printState').textContent = s.print_state || '—';
+  $('layer').textContent = (s.current_layer || 0) + ' / ' + (s.total_layer || 0);
+  $('photos').textContent = s.photos_taken || 0;
+  $('job').textContent = s.job || '—';
+  $('err').textContent = s.last_error || '';
+  const total = s.total_layer || 1, cur = s.current_layer || 0;
+  $('progress').style.width = Math.min(100, 100 * cur / total) + '%';
+
+  if (document.activeElement !== $('saveToPi')) $('saveToPi').checked = !!c.save_to_pi;
+  if (document.activeElement !== $('previewOn')) $('previewOn').checked = !!c.preview_enabled;
+  if (document.activeElement !== $('printerIp')) $('printerIp').value = c.printer_ip || '';
+
+  renderCorners(c.park_corner);
+
+  if (s.preview_video) {
+    $('previewCard').style.display = 'block';
+    const v = $('video');
+    if (v.getAttribute('src') !== s.preview_video) v.src = s.preview_video;
+  } else if (c.preview_enabled) {
+    $('previewCard').style.display = 'block';
+  } else {
+    $('previewCard').style.display = 'none';
+  }
+}
+
+function renderCorners(sel) {
+  if (sel === __lastCorner && __lastCornerCount === __corners.length) return;
+  __lastCorner = sel;
+  __lastCornerCount = __corners.length;
+  const el = $('corners');
+  el.innerHTML = '';
+  __corners.forEach(k => {
+    const b = document.createElement('button');
+    b.textContent = k.label;
+    if (k.key === sel) b.className = 'sel';
+    b.onclick = () => setConfig({ park_corner: k.key });
+    el.appendChild(b);
+  });
+}
+
+async function setConfig(kv) {
+  await api('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(kv) });
+  refresh();
+}
+
+$('btnPrinter').onclick = async () => {
+  const ip = $('printerIp').value.trim();
+  if (!ip) { alert('请输入打印机 IP'); return; }
+  await api('/api/printer/connect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ip }) });
+  refresh();
+};
+
+$('btnCamera').onclick = async () => {
+  $('btnCamera').disabled = true;
+  try {
+    const r = await api('/api/camera/connect', { method: 'POST' });
+    alert('已连接相机：' + r.model);
+  } catch (e) {
+    alert('连接失败：' + e.message);
+  }
+  $('btnCamera').disabled = false;
+  refresh();
+};
+
+$('btnTest').onclick = async () => {
+  try { await api('/api/camera/test', { method: 'POST' }); alert('试拍成功'); }
+  catch (e) { alert('试拍失败：' + e.message); }
+};
+
+$('saveToPi').onchange = e => setConfig({ save_to_pi: e.target.checked });
+$('previewOn').onchange = e => setConfig({ preview_enabled: e.target.checked });
+$('btnAssemble').onclick = async () => { await api('/api/preview/assemble', { method: 'POST' }); };
+
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>
