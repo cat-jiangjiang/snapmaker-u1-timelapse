@@ -58,6 +58,9 @@ jobs:
           sudo cp -r web /mnt/root/opt/snapmaker-timelapse/
           sudo cp requirements.txt /mnt/root/opt/snapmaker-timelapse/
           sudo cp snapmaker-timelapse.service /mnt/root/etc/systemd/system/
+          sudo cp wifi-apply.sh /mnt/root/opt/snapmaker-timelapse/
+          sudo cp snapmaker-wifi-apply.service /mnt/root/etc/systemd/system/
+          sudo chmod +x /mnt/root/opt/snapmaker-timelapse/wifi-apply.sh
 
           # 在 chroot 里装 Python 依赖
           sudo chroot /mnt/root /bin/bash -c "
@@ -68,10 +71,18 @@ jobs:
             ./venv/bin/pip install -r requirements.txt
           "
 
-          # 开机自启（直接建软链，不依赖 systemd 守护进程）
+          # 建默认用户、设主机名、开机自启（直接建软链，不依赖 systemd 守护进程）
           sudo chroot /mnt/root /bin/bash -c "
+            set -e
+            if ! id -u timelapse >/dev/null 2>&1; then
+              useradd -m -G sudo -s /bin/bash timelapse
+              echo 'timelapse:timelapse' | chpasswd
+            fi
+            echo timelapse > /etc/hostname
+            sed -i 's/127.0.1.1.*/127.0.1.1 timelapse/' /etc/hosts
             mkdir -p /etc/systemd/system/multi-user.target.wants
             ln -sf /etc/systemd/system/snapmaker-timelapse.service /etc/systemd/system/multi-user.target.wants/snapmaker-timelapse.service
+            ln -sf /etc/systemd/system/snapmaker-wifi-apply.service /etc/systemd/system/multi-user.target.wants/snapmaker-wifi-apply.service
           "
 
           # 卸载
