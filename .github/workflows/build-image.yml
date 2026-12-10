@@ -44,11 +44,12 @@ jobs:
           sudo mount --bind /mnt/boot /mnt/root/boot/firmware
 
           # 在 chroot 里装系统依赖
+          # 注意：不装 ffmpeg（它太大塞不进镜像），预览功能按需在网页里安装
           sudo chroot /mnt/root /bin/bash -c "
             set -e
             export DEBIAN_FRONTEND=noninteractive
             apt-get update
-            apt-get install -y --no-install-recommends gphoto2 ffmpeg python3-pip python3-venv
+            apt-get install -y --no-install-recommends gphoto2 python3-pip python3-venv
           "
 
           # 拷贝我们的程序
