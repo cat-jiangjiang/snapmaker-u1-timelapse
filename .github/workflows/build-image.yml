@@ -14,8 +14,7 @@ jobs:
       - name: 安装构建工具
         run: |
           sudo apt-get update
-          sudo apt-get install -y qemu-user-static binfmt-support xz-utils
-          sudo update-binfmts --enable qemu-aarch64 || true
+          sudo apt-get install -y qemu-user-binfmt xz-utils
 
       - name: 下载树莓派系统镜像
         run: |
@@ -36,7 +35,8 @@ jobs:
 
           # 让 chroot 能联网 + 能跑 ARM 程序
           sudo cp /etc/resolv.conf /mnt/root/etc/resolv.conf
-          sudo cp /usr/bin/qemu-aarch64-static /mnt/root/usr/bin/ || true
+          QEMU_BIN=$(find /usr -name 'qemu-aarch64-static' 2>/dev/null | head -1)
+          if [ -n "$QEMU_BIN" ]; then sudo cp "$QEMU_BIN" /mnt/root/usr/bin/; fi
           sudo mount --bind /dev /mnt/root/dev
           sudo mount --bind /dev/pts /mnt/root/dev/pts
           sudo mount --bind /proc /mnt/root/proc
