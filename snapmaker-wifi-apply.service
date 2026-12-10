@@ -1,0 +1,10 @@
+[Unit]
+Description=Apply wifi config from boot partition
+After=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/snapmaker-timelapse/wifi-apply.sh
+
+[Install]
+WantedBy=multi-user.target
